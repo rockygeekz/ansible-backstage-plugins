@@ -94,7 +94,12 @@ export const Root = ({ children }: PropsWithChildren<{}>) => (
               configured OCI registries — /automation-content */}
           <AutomationContentSidebarItem />
           <SidebarItem icon={SecurityIcon} to="/compliance" text="Compliance" />
-          <SidebarItem icon={HomeIcon} to="/create" text="Self-service" />
+          {/* Portal Templates root (nav href). Redirects to /self-service/catalog. Stock /create via Create... */}
+          <SidebarItem
+            icon={HomeIcon}
+            to="/self-service"
+            text="Self-service"
+          />
           <SidebarItem
             icon={MenuIcon}
             to="/self-service/ee"
@@ -107,7 +112,7 @@ export const Root = ({ children }: PropsWithChildren<{}>) => (
           />
           <SidebarItem
             icon={CodeIcon}
-            to="/self-service/repositories/catalog"
+            to="/self-service/repositories"
             text="Git Repositories"
           />
         </SidebarScrollWrapper>

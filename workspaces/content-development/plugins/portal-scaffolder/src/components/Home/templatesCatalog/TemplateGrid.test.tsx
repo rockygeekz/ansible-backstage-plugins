@@ -1,3 +1,4 @@
+import type { ComponentType } from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { MockEntityListContextProvider } from '@backstage/plugin-catalog-react/testUtils';
 import type { TemplateEntityV1beta3 } from '@backstage/plugin-scaffolder-common';
@@ -10,13 +11,38 @@ jest.mock('../TemplateCard', () => ({
   ),
 }));
 
+jest.mock('@backstage/plugin-scaffolder-react/alpha', () => ({
+  TemplateGroup: ({
+    templates,
+    components,
+  }: {
+    templates: Array<{ template: { metadata: { name: string } } }>;
+    components?: {
+      CardComponent?: ComponentType<{
+        template: { metadata: { name: string } };
+      }>;
+    };
+  }) => (
+    <div data-testid="stock-template-group">
+      {templates.map(({ template }) => {
+        const Card = components?.CardComponent;
+        return Card ? (
+          <Card key={template.metadata.name} template={template} />
+        ) : (
+          <div key={template.metadata.name}>{template.metadata.name}</div>
+        );
+      })}
+    </div>
+  ),
+}));
+
 const makeTemplate = (name: string, type = 'service'): TemplateEntityV1beta3 =>
   ({
     apiVersion: 'scaffolder.backstage.io/v1beta3',
     kind: 'Template',
     metadata: { name, uid: name, title: name },
     spec: { type, owner: 'team', parameters: [], steps: [] },
-  }) as TemplateEntityV1beta3;
+  } as TemplateEntityV1beta3);
 
 describe('TemplateGrid', () => {
   it('shows the empty state when there are no templates', () => {
