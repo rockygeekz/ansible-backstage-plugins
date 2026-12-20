@@ -9,6 +9,9 @@ import {
 import {
   catalogApiRef,
   EntityListProvider,
+  EntityKindFilter,
+  EntityTypeFilter,
+  useEntityList,
   useStarredEntities,
 } from '@backstage/plugin-catalog-react';
 import {
@@ -33,7 +36,6 @@ import {
 } from '../CatalogList/BuiCatalogFilterLayout';
 import { BuiCatalogResults } from '../CatalogList/BuiCatalogResults';
 import { useBuiCatalogUserFilter } from '../CatalogList/useBuiCatalogUserFilter';
-import { CollectionsTypeFilter } from './CollectionsListPage';
 import { RepositoryBadge } from './RepositoryBadge';
 import { PAGE_SIZE } from './constants';
 import { usePaginatedCollections } from './usePaginatedCollections';
@@ -44,6 +46,20 @@ import {
   sortEntities,
 } from './utils';
 
+const CollectionsTypeFilter = () => {
+  const { filters, updateFilters } = useEntityList();
+  useEffect(() => {
+    if (!filters.kind || !filters.type) {
+      updateFilters(prev => ({
+        ...prev,
+        kind: new EntityKindFilter('Component', 'Component'),
+        type: new EntityTypeFilter('ansible-collection'),
+      }));
+    }
+  }, [filters.kind, filters.type, updateFilters]);
+  return null;
+};
+
 export type CollectionsContentProps = Pick<
   CollectionsEmptyStateProps,
   | 'onSyncClick'
@@ -51,7 +67,10 @@ export type CollectionsContentProps = Pick<
   | 'syncDisabledReason'
   | 'syncInProgress'
   | 'syncProgress'
-> & { onSourcesStatusChange?: (value: boolean | null) => void };
+> & {
+  onSourcesStatusChange?: (value: boolean | null) => void;
+  filterByRepositoryEntity?: Entity;
+};
 
 export function CollectionsContent(props: CollectionsContentProps) {
   return (
@@ -64,6 +83,7 @@ export function CollectionsContent(props: CollectionsContentProps) {
 
 function CollectionsTable({
   onSourcesStatusChange,
+  filterByRepositoryEntity,
   ...emptyStateProps
 }: CollectionsContentProps) {
   const catalogApi = useApi(catalogApiRef);
@@ -71,7 +91,8 @@ function CollectionsTable({
   const fetchApi = useApi(fetchApiRef);
   const collectionsPath = useRouteRef(collectionsRouteRef)();
   const { isStarredEntity, toggleStarredEntity } = useStarredEntities();
-  const userFilter = useBuiCatalogUserFilter();
+  const isRepositoryList = Boolean(filterByRepositoryEntity);
+  const userFilter = useBuiCatalogUserFilter(!isRepositoryList);
   const {
     entities,
     loadedEntityCount,
@@ -97,22 +118,29 @@ function CollectionsTable({
     setShowLatestOnly,
     hasConfiguredSources,
     syncStatusMap,
-  } = usePaginatedCollections({ catalogApi, discoveryApi, fetchApi });
+  } = usePaginatedCollections({
+    catalogApi,
+    discoveryApi,
+    fetchApi,
+    filterByRepositoryEntity,
+  });
 
   useEffect(() => {
     onSourcesStatusChange?.(hasConfiguredSources);
   }, [hasConfiguredSources, onSourcesStatusChange]);
 
-  if (!error && !initialLoading && loadedEntityCount === 0) {
+  const isEmpty = isRepositoryList ? totalCount === 0 : loadedEntityCount === 0;
+  if (!error && !initialLoading && isEmpty) {
     return (
       <CollectionsEmptyState
         {...emptyStateProps}
+        repositoryFilter={isRepositoryList}
         hasConfiguredSources={hasConfiguredSources}
       />
     );
   }
 
-  const { isStarred } = userFilter;
+  const isStarred = !isRepositoryList && userFilter.isStarred;
   const visible = isStarred
     ? sortEntities(entities.filter(isStarredEntity))
     : entities;
@@ -220,9 +248,52 @@ function CollectionsTable({
 
   let count = `${totalCount}`;
   if (isStarred) count = `${rows.length} starred`;
-  else if (loadedEntityCount !== null && totalCount !== loadedEntityCount) {
+  else if (
+    !isRepositoryList &&
+    loadedEntityCount !== null &&
+    totalCount !== loadedEntityCount
+  ) {
     count = `${totalCount} of ${loadedEntityCount}`;
   }
+
+  const table = (
+    <BuiCatalogResults
+      columnConfig={columns}
+      data={isRepositoryList && initialLoading ? undefined : rows}
+      isPending={initialLoading}
+      isStale={pageLoading}
+      summary={<>Ansible Collections ({count})</>}
+      errorTitle={
+        error === null
+          ? undefined
+          : isRepositoryList
+          ? `Error: ${error}`
+          : error
+      }
+      emptyMessage={
+        isStarred
+          ? 'No starred collections on this page. Browse other pages to find your starred collections.'
+          : 'No collections match your search or filters.'
+      }
+      pagination={
+        totalPages > 1
+          ? {
+              type: 'page',
+              pageSize: PAGE_SIZE,
+              offset: (currentPage - 1) * PAGE_SIZE,
+              totalCount,
+              hasNextPage: !pageLoading && hasNextPage,
+              hasPreviousPage: !pageLoading && hasPrevPage,
+              onNextPage: nextPage,
+              onPreviousPage: prevPage,
+              showPageSizeOptions: false,
+            }
+          : { type: 'none' }
+      }
+    />
+  );
+
+  if (isRepositoryList) return table;
 
   return (
     <BuiCatalogFilterLayout
@@ -261,34 +332,7 @@ function CollectionsTable({
         </>
       }
     >
-      <BuiCatalogResults
-        columnConfig={columns}
-        data={rows}
-        isPending={initialLoading}
-        isStale={pageLoading}
-        summary={<>Ansible Collections ({count})</>}
-        errorTitle={error ?? undefined}
-        emptyMessage={
-          isStarred
-            ? 'No starred collections on this page. Browse other pages to find your starred collections.'
-            : 'No collections match your search or filters.'
-        }
-        pagination={
-          totalPages > 1
-            ? {
-                type: 'page',
-                pageSize: PAGE_SIZE,
-                offset: (currentPage - 1) * PAGE_SIZE,
-                totalCount,
-                hasNextPage: !pageLoading && hasNextPage,
-                hasPreviousPage: !pageLoading && hasPrevPage,
-                onNextPage: nextPage,
-                onPreviousPage: prevPage,
-                showPageSizeOptions: false,
-              }
-            : { type: 'none' }
-        }
-      />
+      {table}
     </BuiCatalogFilterLayout>
   );
 }

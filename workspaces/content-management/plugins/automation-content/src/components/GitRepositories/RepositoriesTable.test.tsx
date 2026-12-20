@@ -13,9 +13,9 @@ import { Entity } from '@backstage/catalog-model';
 import { MemoryRouter } from 'react-router-dom';
 
 interface TableColumn {
-  title: unknown;
+  label: string;
   id: string;
-  render?: (entity: Entity) => React.ReactNode;
+  cell: (row: { id: string; entity: Entity }) => React.ReactNode;
 }
 
 jest.mock('@backstage/core-plugin-api', () => ({
@@ -32,51 +32,51 @@ jest.mock('@backstage/core-components', () => {
   return {
     ...actual,
     Progress: () => <div data-testid="progress">Loading...</div>,
-    Table: ({
-      title,
-      data,
-      columns,
-    }: {
-      title: string;
-      data: unknown[];
-      columns: TableColumn[];
-    }) => (
-      <div data-testid="table">
-        <div data-testid="table-title">{title}</div>
-        <table>
-          <thead>
-            <tr>
-              {columns.map(col => (
-                <th key={col.id}>
-                  {typeof col.title === 'string' ? col.title : col.id}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {(data as Entity[]).map(entity => (
-              <tr
-                key={entity.metadata?.name}
-                data-testid={`table-row-${entity.metadata?.name}`}
-              >
-                {columns.map(col => (
-                  <td
-                    key={`${entity.metadata?.name}-${col.id}`}
-                    data-testid={`cell-${entity.metadata?.name}-${col.id}`}
-                  >
-                    {col.render
-                      ? col.render(entity)
-                      : (entity.metadata?.title ?? entity.metadata?.name)}
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    ),
   };
 });
+
+jest.mock('@backstage/ui', () => ({
+  ...jest.requireActual('@backstage/ui'),
+  useBreakpoint: () => ({ up: () => true }),
+  Cell: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  Column: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  Table: ({
+    data,
+    columnConfig: columns,
+  }: {
+    data: Array<{ id: string; entity: Entity }>;
+    columnConfig: TableColumn[];
+  }) => (
+    <div data-testid="table">
+      <table>
+        <thead>
+          <tr>
+            {columns.map(col => (
+              <th key={col.id}>{col.label}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {data.map(row => (
+            <tr
+              key={row.entity.metadata?.name}
+              data-testid={`table-row-${row.entity.metadata?.name}`}
+            >
+              {columns.map(col => (
+                <td
+                  key={`${row.entity.metadata?.name}-${col.id}`}
+                  data-testid={`cell-${row.entity.metadata?.name}-${col.id}`}
+                >
+                  {col.cell(row)}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  ),
+}));
 
 jest.mock('@backstage/plugin-catalog-react', () => {
   const actual = jest.requireActual('@backstage/plugin-catalog-react');
@@ -115,6 +115,7 @@ const theme = createTheme();
 const mockCatalogApi = {
   getEntities: jest.fn(),
   queryEntities: jest.fn(),
+  getEntitiesByRefs: jest.fn().mockResolvedValue({ items: [] }),
 };
 
 const mockDiscoveryApi = {
@@ -296,6 +297,19 @@ describe('RepositoriesTable', () => {
     });
   });
 
+  it('searches and clears repository names within the current page', async () => {
+    renderTable();
+    await screen.findByTestId('table-row-repo-1');
+    const input = screen.getByRole('searchbox', {
+      name: 'Search repositories',
+    });
+    fireEvent.change(input, { target: { value: 'gitlab' } });
+    expect(screen.getByTestId('table-row-gitlab-repo')).toBeInTheDocument();
+    expect(screen.queryByTestId('table-row-repo-1')).not.toBeInTheDocument();
+    fireEvent.change(input, { target: { value: '' } });
+    expect(screen.getByTestId('table-row-repo-1')).toBeInTheDocument();
+  });
+
   it('renders source filter dropdown', async () => {
     renderTable();
 
@@ -303,9 +317,8 @@ describe('RepositoriesTable', () => {
       expect(screen.getByTestId('table')).toBeInTheDocument();
     });
 
-    expect(screen.getByText('Source')).toBeInTheDocument();
     expect(
-      screen.getByPlaceholderText('Search sources...'),
+      screen.getByRole('combobox', { name: 'Source' }),
     ).toBeInTheDocument();
   });
 
@@ -325,7 +338,7 @@ describe('RepositoriesTable', () => {
     renderTable();
 
     await waitFor(() => {
-      expect(screen.getByTestId('table-title')).toHaveTextContent(
+      expect(screen.getByText(/^Git Repositories \(/)).toHaveTextContent(
         'Git Repositories (3)',
       );
     });
@@ -810,7 +823,7 @@ describe('RepositoriesTable', () => {
       expect(screen.getByTestId('table')).toBeInTheDocument();
     });
 
-    const sourceInput = screen.getByPlaceholderText('Search sources...');
+    const sourceInput = screen.getByRole('combobox', { name: 'Source' });
     fireEvent.focus(sourceInput);
     fireEvent.change(sourceInput, { target: { value: 'github' } });
   });
@@ -829,15 +842,18 @@ describe('RepositoriesTable', () => {
       expect(screen.getByTestId('table')).toBeInTheDocument();
     });
 
-    const sourceInput = screen.getByPlaceholderText('Search sources...');
-    fireEvent.mouseDown(sourceInput);
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Show suggestions Source' }),
+    );
 
     await waitFor(() => {
-      expect(screen.getByText('github.com')).toBeInTheDocument();
+      expect(
+        screen.getByRole('option', { name: 'github.com' }),
+      ).toBeInTheDocument();
     });
-    fireEvent.click(screen.getByText('github.com'));
+    fireEvent.click(screen.getByRole('option', { name: 'github.com' }));
 
-    expect(screen.getByTestId('table-title')).toHaveTextContent(
+    expect(screen.getByText(/^Git Repositories \(/)).toHaveTextContent(
       'Git Repositories (1)',
     );
   });
@@ -856,15 +872,16 @@ describe('RepositoriesTable', () => {
       expect(screen.getByTestId('table')).toBeInTheDocument();
     });
 
-    const sourceInput = screen.getByPlaceholderText('Search sources...');
-    fireEvent.mouseDown(sourceInput);
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Show suggestions Source' }),
+    );
 
     await waitFor(() => {
-      expect(screen.getAllByText('All')[0]).toBeInTheDocument();
+      expect(screen.getByRole('option', { name: 'All' })).toBeInTheDocument();
     });
-    fireEvent.click(screen.getAllByText('All')[0]);
+    fireEvent.click(screen.getByRole('option', { name: 'All' }));
 
-    expect(screen.getByTestId('table-title')).toHaveTextContent(
+    expect(screen.getByText(/^Git Repositories \(/)).toHaveTextContent(
       'Git Repositories (2)',
     );
   });

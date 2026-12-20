@@ -1,45 +1,47 @@
+import {
+  Cell,
+  Column,
+  Combobox,
+  SearchField,
+  type ColumnConfig,
+} from '@backstage/ui';
+import {
+  BuiCatalogFilterLayout,
+  BuiCatalogUserFilter,
+} from '../CatalogList/BuiCatalogFilterLayout';
+import { BuiCatalogResults } from '../CatalogList/BuiCatalogResults';
+import { useBuiCatalogUserFilter } from '../CatalogList/useBuiCatalogUserFilter';
 import { useEffect, useState, useMemo } from 'react';
 import {
   Box,
-  CircularProgress,
   IconButton,
   Link,
   Menu,
   MenuItem,
-  Paper,
-  TextField,
   Tooltip,
   Typography,
 } from '@material-ui/core';
-import Autocomplete from '@material-ui/lab/Autocomplete';
 import MoreVertIcon from '@material-ui/icons/MoreVert';
 import OpenInNewIcon from '@material-ui/icons/OpenInNew';
 import Star from '@material-ui/icons/Star';
 import StarBorder from '@material-ui/icons/StarBorder';
-import NavigateBeforeIcon from '@material-ui/icons/NavigateBefore';
-import NavigateNextIcon from '@material-ui/icons/NavigateNext';
 import { Entity, stringifyEntityRef } from '@backstage/catalog-model';
 import {
-  CatalogFilterLayout,
   EntityKindFilter,
   EntityListProvider,
   EntityTypeFilter,
-  UserListPicker,
   catalogApiRef,
   useEntityList,
   useStarredEntities,
 } from '@backstage/plugin-catalog-react';
 import { useApi, useRouteRef } from '@backstage/core-plugin-api';
-import { Progress, Table, TableColumn } from '@backstage/core-components';
+import { Progress } from '@backstage/core-components';
 
 import HelpOutlineIcon from '@material-ui/icons/HelpOutline';
 import GitHubIcon from '@material-ui/icons/GitHub';
 import { getSourceUrl, formatTimeAgo } from '../CollectionsCatalog/utils';
 import { EntityLinkButton, GitLabIcon, SyncStatusMap } from '../common';
-import {
-  useCollectionsStyles,
-  useTableWrapperStyles,
-} from '../CollectionsCatalog/styles';
+import { useCollectionsStyles } from '../CollectionsCatalog/styles';
 import {
   COLUMN_SOURCE_TOOLTIP,
   COLUMN_CONTAINS_TOOLTIP,
@@ -99,19 +101,22 @@ const RepositoriesTableInner = ({
   onSourcesStatusChange,
 }: RepositoriesTableProps) => {
   const classes = useCollectionsStyles();
-  const tableWrapperClasses = useTableWrapperStyles();
   const catalogApi = useApi(catalogApiRef);
   const repositoriesPath = useRouteRef(gitRepositoriesRouteRef)();
   const { isStarredEntity, toggleStarredEntity } = useStarredEntities();
-  const { filters } = useEntityList();
+  const [search, setSearch] = useState('');
+  const [sortDirection, setSortDirection] = useState<
+    'ascending' | 'descending'
+  >();
+  const buiUser = useBuiCatalogUserFilter();
   const nativeColumns = useNativeCatalogColumns(
     CONTENT_TYPES.PLAYBOOK_REPOSITORY,
   );
 
   const starredFilter = useMemo(() => {
-    if (filters.user?.value !== 'starred') return undefined;
+    if (!buiUser.isStarred) return undefined;
     return (entity: Entity) => isStarredEntity(entity);
-  }, [filters.user?.value, isStarredEntity]);
+  }, [buiUser.isStarred, isStarredEntity]);
 
   const {
     entities: paginatedEntities,
@@ -204,13 +209,10 @@ const RepositoriesTableInner = ({
     return formatTimeAgo(status.lastSyncTime);
   };
 
-  const columns: TableColumn<Entity>[] = [
+  const renderers = [
     {
       title: 'Git Repository',
       id: 'name',
-      field: 'metadata.name',
-      highlight: true,
-      width: '28%',
       render: (entity: Entity) => {
         const repoName = entity.metadata?.title ?? entity.metadata?.name ?? '—';
         const linkPath = `${repositoriesPath}/${entity.metadata?.name ?? ''}`;
@@ -299,7 +301,7 @@ const RepositoriesTableInner = ({
       id: 'lastActivity',
       render: (entity: Entity) => {
         const entry = lastActivityMap[stringifyEntityRef(entity)];
-        const text = lastActivityLoading ? '—' : (entry?.text ?? 'N/A');
+        const text = lastActivityLoading ? '—' : entry?.text ?? 'N/A';
         const url = entry?.url;
         return (
           <Typography variant="body2" color="textSecondary" component="span">
@@ -402,119 +404,90 @@ const RepositoriesTableInner = ({
     );
   }
 
-  const startIndex = (currentPage - 1) * PAGE_SIZE;
-  const endIndex = Math.min(startIndex + PAGE_SIZE, totalCount);
+  // The existing toolbar searches metadata.name on the current catalog page.
+  const term = search.trim().toUpperCase();
+  const matches = paginatedEntities.filter(entity =>
+    entity.metadata.name.toUpperCase().includes(term),
+  );
+  if (sortDirection) {
+    matches.sort(
+      (left, right) =>
+        (sortDirection === 'ascending' ? 1 : -1) *
+        left.metadata.name.localeCompare(right.metadata.name),
+    );
+  }
+  const rows = matches.map(entity => ({
+    id: stringifyEntityRef(entity),
+    entity,
+  }));
+  const columns: ColumnConfig<(typeof rows)[number]>[] = renderers.map(
+    column => ({
+      id: column.id,
+      label: typeof column.title === 'string' ? column.title : column.id,
+      header:
+        typeof column.title === 'string'
+          ? undefined
+          : () => <Column id={column.id}>{column.title}</Column>,
+      isRowHeader: column.id === 'name',
+      isSortable: column.id === 'name',
+      cell: ({ entity }) => <Cell>{column.render(entity)}</Cell>,
+    }),
+  );
 
   return (
-    <div style={{ flexDirection: 'column', width: '100%' }}>
-      <GitRepositoriesTypeFilter />
-      <CatalogFilterLayout>
-        <CatalogFilterLayout.Filters>
-          <UserListPicker availableFilters={['starred', 'all']} />
-          <Box className={tableWrapperClasses.filterGroup}>
-            <Typography
-              style={{ marginBottom: 8, fontWeight: 600, fontSize: '0.875rem' }}
-            >
-              Source
-            </Typography>
-            <Paper className={tableWrapperClasses.paper}>
-              <Autocomplete<{ value: string; label: string }>
-                options={allSources}
-                getOptionLabel={(opt: { value: string; label: string }) =>
-                  opt.label
-                }
-                getOptionSelected={(
-                  opt: { value: string; label: string },
-                  val: { value: string; label: string },
-                ) => opt.value === val?.value}
-                value={allSources.find(o => o.value === sourceFilter) ?? null}
-                onChange={(_event, newValue) =>
-                  setSourceFilter(newValue?.value ?? 'All')
-                }
-                openOnFocus
-                renderInput={params => (
-                  <TextField
-                    {...params}
-                    placeholder="Search sources..."
-                    variant="standard"
-                    size="small"
-                    InputProps={{
-                      ...params.InputProps,
-                      disableUnderline: true,
-                      style: { fontSize: '0.875rem' },
-                    }}
-                  />
-                )}
-                size="small"
-                fullWidth
-              />
-            </Paper>
-          </Box>
-        </CatalogFilterLayout.Filters>
-        <CatalogFilterLayout.Content>
-          <Box className={tableWrapperClasses.tableWrapper}>
-            <Table
-              title={
-                <>
-                  {`Git Repositories (${totalCount})`}
-                  {loadingMore && (
-                    <CircularProgress
-                      size={16}
-                      style={{ marginLeft: 8, verticalAlign: 'middle' }}
-                    />
-                  )}
-                </>
-              }
-              options={{
-                search: true,
-                paging: false,
-                rowStyle: { cursor: 'default' },
-              }}
-              columns={columns}
-              data={paginatedEntities}
+    <>
+      <BuiCatalogFilterLayout
+        label="Git repository filters"
+        filters={
+          <>
+            <BuiCatalogUserFilter {...buiUser} />
+            <Combobox
+              label="Source"
+              options={allSources.map(({ value, label }) => ({
+                id: value,
+                label,
+              }))}
+              selectedKey={sourceFilter}
+              onSelectionChange={key => setSourceFilter(String(key ?? 'All'))}
             />
-            {totalPages > 1 && (
-              <Box
-                display="flex"
-                alignItems="center"
-                justifyContent="space-between"
-                mt={3}
-                py={1}
-              >
-                <Typography
-                  variant="body2"
-                  color="textSecondary"
-                  style={{ fontSize: '0.875rem', paddingLeft: 16 }}
-                >
-                  Showing {startIndex + 1}-{endIndex} of {totalCount}{' '}
-                  repositories
-                </Typography>
-                <Box display="flex" alignItems="center" style={{ gap: 8 }}>
-                  <IconButton
-                    size="small"
-                    disabled={!hasPrevPage}
-                    onClick={prevPage}
-                    aria-label="Previous page"
-                  >
-                    <NavigateBeforeIcon />
-                  </IconButton>
-                  <Typography variant="body2">
-                    Page {currentPage} of {totalPages}
-                  </Typography>
-                  <IconButton
-                    size="small"
-                    disabled={!hasNextPage}
-                    onClick={nextPage}
-                    aria-label="Next page"
-                  >
-                    <NavigateNextIcon />
-                  </IconButton>
-                </Box>
-              </Box>
-            )}
-          </Box>
-        </CatalogFilterLayout.Content>
-      </CatalogFilterLayout>
+          </>
+        }
+      >
+        <SearchField
+          aria-label="Search repositories"
+          placeholder="Search"
+          value={search}
+          onChange={setSearch}
+        />
+        <BuiCatalogResults
+          columnConfig={columns}
+          data={rows}
+          isStale={loadingMore}
+          summary={`Git Repositories (${totalCount})`}
+          emptyMessage="No records to display"
+          sort={{
+            descriptor: sortDirection
+              ? { column: 'name', direction: sortDirection }
+              : null,
+            onSortChange: descriptor => setSortDirection(descriptor.direction),
+          }}
+          pagination={
+            totalPages > 1
+              ? {
+                  type: 'page',
+                  pageSize: PAGE_SIZE,
+                  offset: (currentPage - 1) * PAGE_SIZE,
+                  totalCount,
+                  hasNextPage,
+                  hasPreviousPage: hasPrevPage,
+                  onNextPage: nextPage,
+                  onPreviousPage: prevPage,
+                  showPageSizeOptions: false,
+                }
+              : { type: 'none' }
+          }
+        />
+      </BuiCatalogFilterLayout>
       <Menu
         anchorReference="anchorPosition"
         anchorPosition={
@@ -545,12 +518,13 @@ const RepositoriesTableInner = ({
           />
         )}
       </Menu>
-    </div>
+    </>
   );
 };
 
 export const RepositoriesTable = (props: RepositoriesTableProps) => (
   <EntityListProvider>
+    <GitRepositoriesTypeFilter />
     <RepositoriesTableInner {...props} />
   </EntityListProvider>
 );

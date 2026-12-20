@@ -10,10 +10,7 @@ import SearchIcon from '@material-ui/icons/Search';
 import OpenInNewIcon from '@material-ui/icons/OpenInNew';
 import ArrowDropDownIcon from '@material-ui/icons/ArrowDropDown';
 import { Entity } from '@backstage/catalog-model';
-import {
-  catalogApiRef,
-  EntityListProvider,
-} from '@backstage/plugin-catalog-react';
+import { catalogApiRef } from '@backstage/plugin-catalog-react';
 import {
   useApi,
   discoveryApiRef,
@@ -43,7 +40,7 @@ import { RepositoryAboutCard } from './RepositoryAboutCard';
 import { RepositoryReadmeCard } from './RepositoryReadmeCard';
 import { RepositoriesCIActivityTab } from './RepositoriesCIActivityTab';
 import { gitRepositoriesCatalogApiRef } from '../../contracts/gitRepositoriesCatalog';
-import { CollectionsListPage } from '../CollectionsCatalog/CollectionsListPage';
+import { CollectionsContent } from '../CollectionsCatalog/CollectionsContent';
 import { useCollectionsStyles } from '../CollectionsCatalog/styles';
 import { getSourceUrl } from '../CollectionsCatalog/utils';
 import { gitRepositoriesRouteRef } from '../../routes';
@@ -535,9 +532,7 @@ const RepositoryDetailsPageInner = () => {
           className={classes.detailsContent}
           style={{ width: '100%', flex: 1 }}
         >
-          <EntityListProvider>
-            <CollectionsListPage filterByRepositoryEntity={entity} />
-          </EntityListProvider>
+          <CollectionsContent filterByRepositoryEntity={entity} />
         </Box>
       )}
 

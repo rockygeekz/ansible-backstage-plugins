@@ -4,7 +4,11 @@ export const useTableWrapperStyles = makeStyles(theme => ({
   tableWrapper: {
     borderRadius: 12,
     overflow: 'hidden',
-    border: `1px solid ${theme.palette.type === 'dark' ? theme.palette.grey[700] : theme.palette.grey[500]}`,
+    border: `1px solid ${
+      theme.palette.type === 'dark'
+        ? theme.palette.grey[700]
+        : theme.palette.grey[500]
+    }`,
     '& .MuiTypography-h5': {
       fontSize: '1.75rem',
       fontWeight: 600,
@@ -41,18 +45,6 @@ export const useCollectionsStyles = makeStyles(theme => ({
   },
   searchInput: {
     marginBottom: theme.spacing(2),
-  },
-  catalogLayout: {
-    '& [class*="CatalogFilterLayout-root"]': {
-      alignItems: 'flex-start',
-    },
-    '& [class*="CatalogFilterLayout-content"]': {
-      paddingTop: 0,
-    },
-  },
-  catalogLayoutStretch: {
-    width: '100%',
-    minHeight: '70vh',
   },
   flex: {
     display: 'flex',
@@ -92,10 +84,6 @@ export const useCollectionsStyles = makeStyles(theme => ({
     backgroundColor: theme.palette.primary.light,
     color: theme.palette.primary.contrastText,
     fontWeight: 500,
-  },
-  versionChip: {
-    backgroundColor: theme.palette.action.selected,
-    color: theme.palette.text.primary,
   },
   emptyStateContainer: {
     width: '100%',
@@ -145,40 +133,6 @@ export const useCollectionsStyles = makeStyles(theme => ({
   emptyStateDocsIcon: {
     fontSize: '1rem',
   },
-  cardsContainer: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))',
-    gridAutoRows: '1fr',
-    gap: theme.spacing(2),
-    width: '100%',
-  },
-  collectionCard: {
-    height: '100%',
-    minHeight: 200,
-    display: 'flex',
-    flexDirection: 'column',
-    transition: 'box-shadow 0.2s ease-in-out, transform 0.2s ease-in-out',
-    cursor: 'pointer',
-    '&:hover': {
-      boxShadow: theme.shadows[4],
-      transform: 'translateY(-2px)',
-    },
-  },
-  cardContent: {
-    display: 'flex',
-    flexDirection: 'column',
-    height: '100%',
-    padding: theme.spacing(2),
-    '&:last-child': {
-      paddingBottom: theme.spacing(2),
-    },
-  },
-  cardTitleRow: {
-    display: 'flex',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    marginBottom: theme.spacing(0.5),
-  },
   cardTitle: {
     fontWeight: 600,
     fontSize: '1rem',
@@ -189,87 +143,11 @@ export const useCollectionsStyles = makeStyles(theme => ({
     flex: 1,
     marginRight: theme.spacing(1),
   },
-  starButton: {
-    padding: theme.spacing(0.5),
-    marginTop: -4,
-    marginRight: -4,
-  },
-  starIcon: {
-    color: '#f5a623',
-    fontSize: '1.25rem',
-  },
-  starIconEmpty: {
-    color: theme.palette.text.secondary,
-    fontSize: '1.25rem',
-    '&:hover': {
-      color: '#f5a623',
-    },
-  },
-  cardVersion: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    marginBottom: theme.spacing(1),
-  },
-  cardSource: {
-    marginBottom: theme.spacing(0.5),
-  },
-  sourceLabel: {
-    fontWeight: 600,
-    color: theme.palette.text.primary,
-    fontSize: '0.85rem',
-  },
-  sourceLink: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    color: theme.palette.primary.main,
-    fontSize: '0.85rem',
-    textDecoration: 'none',
-    '&:hover': {
-      textDecoration: 'underline',
-    },
-  },
-  sourceLinkText: {
-    wordBreak: 'break-all',
-  },
-  sourceLinkIcon: {
-    fontSize: '0.9rem',
-    marginLeft: theme.spacing(0.5),
-    flexShrink: 0,
-  },
-  sourceText: {
-    color: theme.palette.text.secondary,
-    fontSize: '0.85rem',
-  },
   lastSync: {
     marginTop: 'auto',
     paddingTop: theme.spacing(1.5),
     color: theme.palette.text.secondary,
     fontSize: '0.75rem',
-  },
-  paginationContainer: {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: theme.spacing(3),
-    padding: theme.spacing(1, 0),
-  },
-  paginationInfo: {
-    color: theme.palette.text.secondary,
-    fontSize: '0.875rem',
-  },
-  paginationControls: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: theme.spacing(1),
-  },
-  contentHeader: {
-    display: 'flex',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: theme.spacing(2),
-  },
-  contentTitle: {
-    fontWeight: 600,
   },
   syncDialog: {
     '& .MuiDialog-paper': {
@@ -646,7 +524,11 @@ export const useCollectionsStyles = makeStyles(theme => ({
     textTransform: 'capitalize' as const,
     marginLeft: theme.spacing(1),
     flexShrink: 0,
-    border: `1px solid ${theme.palette.type === 'dark' ? 'rgba(255, 255, 255, 0.3)' : 'rgba(0, 0, 0, 0.2)'}`,
+    border: `1px solid ${
+      theme.palette.type === 'dark'
+        ? 'rgba(255, 255, 255, 0.3)'
+        : 'rgba(0, 0, 0, 0.2)'
+    }`,
   },
   badgeCertified: {
     backgroundColor: 'rgba(65, 253, 71, 0.15)',
@@ -669,14 +551,6 @@ export const useCollectionsStyles = makeStyles(theme => ({
     alignItems: 'center',
     flexWrap: 'nowrap' as const,
     minWidth: 0,
-  },
-  cardTitleText: {
-    fontWeight: 600,
-    fontSize: '1rem',
-    color: theme.palette.primary.main,
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap' as const,
   },
   detailsTitleText: {
     fontWeight: 700,

@@ -127,7 +127,6 @@ jest.mock('../../routes', () => ({
 
 import { Entity } from '@backstage/catalog-model';
 import { MemoryRouter } from 'react-router-dom';
-import { CollectionsListPage } from './CollectionsListPage';
 import { CollectionsContent } from './CollectionsContent';
 
 const theme = createTheme();
@@ -901,7 +900,7 @@ describe('CollectionsContent', () => {
   });
 });
 
-describe('CollectionsListPage with filterByRepositoryEntity', () => {
+describe('CollectionsContent scoped to a repository', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockCatalogApi.getEntityFacets.mockResolvedValue({ facets: {} });
@@ -936,7 +935,7 @@ describe('CollectionsListPage with filterByRepositoryEntity', () => {
         >
           <MemoryRouter>
             <EntityListProvider>
-              <CollectionsListPage filterByRepositoryEntity={repoEntity} />
+              <CollectionsContent filterByRepositoryEntity={repoEntity} />
             </EntityListProvider>
           </MemoryRouter>
         </TestApiProvider>
@@ -1004,6 +1003,8 @@ describe('CollectionsListPage with filterByRepositoryEntity', () => {
       expect(screen.getByText('ns.collection-c')).toBeInTheDocument();
     });
     expect(screen.queryByText('ns.collection-b')).not.toBeInTheDocument();
+    expect(screen.getByText('Ansible Collections (2)')).toBeInTheDocument();
+    expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
   });
 
   it('filters collections by SCM annotations (lines 145-146)', async () => {

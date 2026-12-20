@@ -4,9 +4,7 @@ export {
 } from './CollectionsCatalogPage';
 export { CollectionDetailsPage } from './CollectionDetailsPage';
 
-export { CollectionsListPage } from './CollectionsListPage';
 export { CollectionsContent } from './CollectionsContent';
-export { CollectionCard } from './CollectionCard';
 export { PageHeaderSection } from './PageHeaderSection';
 
 export { CollectionAboutCard } from './CollectionAboutCard';
@@ -17,7 +15,6 @@ export { RepositoryBadge } from './RepositoryBadge';
 export type { RepositoryBadgeProps } from './RepositoryBadge';
 
 export type {
-  CollectionCardProps,
   PageHeaderSectionProps,
   CollectionDetailsPageProps,
   CollectionAboutCardProps,

@@ -1,18 +1,9 @@
 import { Entity } from '@backstage/catalog-model';
-import type { SyncStatusMap } from '../common';
 
 export interface PageHeaderSectionProps {
   onSyncClick: () => void;
   syncDisabled?: boolean;
   syncDisabledReason?: string;
-}
-
-export interface CollectionCardProps {
-  entity: Entity;
-  onClick: (path: string) => void;
-  isStarred: boolean;
-  onToggleStar: (entity: Entity) => void;
-  syncStatusMap: SyncStatusMap;
 }
 
 export interface CollectionDetailsPageProps {

@@ -1,5 +1,12 @@
+import { EntityTagFilter } from '@backstage/plugin-catalog-react';
 import userEvent from '@testing-library/user-event';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import { TestApiProvider } from '@backstage/test-utils';
 import { catalogApiRef } from '@backstage/plugin-catalog-react';
 import type { PropsWithChildren } from 'react';
@@ -32,6 +39,7 @@ const mockSetOffset = jest.fn();
 const mockGetEntityByRef = jest.fn();
 const mockGetEntityFacets = jest.fn();
 const mockGetEntitiesByRefs = jest.fn();
+const mockEmptyStars = new Set<string>();
 const mockCatalogApi = {
   getEntityByRef: mockGetEntityByRef,
   getEntityFacets: mockGetEntityFacets,
@@ -98,7 +106,7 @@ jest.mock('@backstage/plugin-catalog-react', () => {
       ),
     FavoriteEntity: () => null,
     UserListPicker: () => null,
-    useStarredEntities: () => ({ starredEntities: new Set<string>() }),
+    useStarredEntities: () => ({ starredEntities: mockEmptyStars }),
     useEntityList: () =>
       mockRealProvider ? actual.useEntityList() : mockEntityList,
   };
@@ -109,32 +117,9 @@ jest.mock('@backstage/core-plugin-api', () => ({
   useApi: () => mockCatalogApi,
 }));
 
-jest.mock('@backstage/core-components', () => ({
-  ...jest.requireActual('@backstage/core-components'),
-  Table: ({
-    title,
-    data,
-    columns,
-    onPageChange,
-  }: {
-    title: string;
-    data: any[];
-    columns: { id: string; render?: (entity: any) => React.ReactNode }[];
-    onPageChange?: (page: number) => void;
-  }) => (
-    <div>
-      {title}
-      {data.length}
-      <button onClick={() => onPageChange?.(1)}>Next page</button>
-      {data.map((item, index) => (
-        <div key={item.metadata.name ?? index}>
-          {columns.map(column => (
-            <div key={column.id}>{column.render?.(item)}</div>
-          ))}
-        </div>
-      ))}
-    </div>
-  ),
+jest.mock('@backstage/ui', () => ({
+  ...jest.requireActual('@backstage/ui'),
+  useBreakpoint: () => ({ up: () => true }),
 }));
 
 import { EntityCatalogContent } from './CatalogContent';
@@ -177,7 +162,7 @@ describe('EntityCatalogContent', () => {
     renderCatalog();
 
     expect(
-      screen.getByText('Execution Environments definition files (1)1'),
+      screen.getByText('Execution Environments definition files (1)'),
     ).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'ee-saved' }));
     expect(mockNavigate).toHaveBeenCalledWith(
@@ -193,6 +178,26 @@ describe('EntityCatalogContent', () => {
       facets: ['spec.owner', 'metadata.tags'],
     });
     expect(mockUpdateFilters).toHaveBeenCalled();
+  });
+
+  it('preserves toolbar search and the name search reset', () => {
+    renderCatalog();
+    const search = screen.getByRole('searchbox', {
+      name: 'Search EE definitions',
+    });
+    fireEvent.change(search, { target: { value: 'absent' } });
+    expect(screen.getByText('No records to display')).toBeInTheDocument();
+    fireEvent.change(search, { target: { value: 'one' } });
+    expect(
+      screen.getByRole('button', { name: 'ee-saved' }),
+    ).toBeInTheDocument();
+  });
+
+  it('keeps page navigation on the catalog offset', () => {
+    mockEntityList = makeEntityList({ totalItems: 31 });
+    renderCatalog();
+    fireEvent.click(screen.getByRole('button', { name: 'Next table page' }));
+    expect(mockSetOffset).toHaveBeenCalledWith(10);
   });
 
   it('renders the generic SDK action slot alongside source browsing', async () => {
@@ -263,7 +268,13 @@ describe('EntityCatalogContent', () => {
       </fieldset>
     ));
     renderCatalog();
-    screen.getByRole('button', { name: 'Actions' }).focus();
+    await screen.findByText('Team Name');
+    const row = screen.getByRole('row', { name: 'ee-saved' });
+    act(() => row.focus());
+    await user.keyboard('{ArrowRight>5}');
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Actions' })).toHaveFocus(),
+    );
     await user.keyboard('{Enter}');
     await waitFor(() =>
       expect(
@@ -318,7 +329,7 @@ describe('EntityCatalogContent', () => {
     mockEntityList = makeEntityList({
       entities: [],
       totalItems: 0,
-      filters: { tags: { values: ['missing'] } },
+      filters: { tags: new EntityTagFilter(['missing']) },
     });
     renderCatalog();
     expect(
@@ -374,7 +385,7 @@ describe('EntityCatalogContent', () => {
         </MemoryRouter>,
       );
       await screen.findByRole('button', { name: 'valid-owner-ee' });
-      expect(screen.getByRole('button', { name: 'Owner' })).toHaveTextContent(
+      expect(screen.getByRole('button', { name: /Owner$/ })).toHaveTextContent(
         expectedOwner ?? 'All',
       );
       await waitFor(() => {
@@ -388,9 +399,9 @@ describe('EntityCatalogContent', () => {
         screen.getByRole('link', { name: 'Invalid Owner bookmark' }),
       );
       await waitFor(() =>
-        expect(screen.getByRole('button', { name: 'Owner' })).toHaveTextContent(
-          'All',
-        ),
+        expect(
+          screen.getByRole('button', { name: /Owner$/ }),
+        ).toHaveTextContent('All'),
       );
       await waitFor(() =>
         expect(queryEntities.mock.calls.at(-1)?.[0].filter).not.toHaveProperty(
@@ -444,7 +455,7 @@ describe('EntityCatalogContent', () => {
         </MemoryRouter>,
       );
       await screen.findByRole('button', { name: 'owned-ee' });
-      fireEvent.mouseDown(screen.getByRole('button', { name: 'Owner' }));
+      fireEvent.click(screen.getByRole('button', { name: /Owner$/ }));
       const option = await screen.findByRole('option', {
         name: 'group:default/team',
       });
@@ -456,7 +467,7 @@ describe('EntityCatalogContent', () => {
           queryEntities.mock.calls.at(-1)?.[0].filter['relations.ownedBy'],
         ).toEqual(['group:default/team']),
       );
-      fireEvent.mouseDown(screen.getByRole('button', { name: 'Owner' }));
+      fireEvent.click(screen.getByRole('button', { name: /Owner$/ }));
       expect(
         screen.getAllByRole('option', { name: 'group:default/team' }),
       ).toHaveLength(1);
@@ -467,9 +478,9 @@ describe('EntityCatalogContent', () => {
       fireEvent.click(selected);
       fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' });
       await waitFor(() =>
-        expect(screen.getByRole('button', { name: 'Owner' })).toHaveTextContent(
-          'All',
-        ),
+        expect(
+          screen.getByRole('button', { name: /Owner$/ }),
+        ).toHaveTextContent('All'),
       );
       await waitFor(() =>
         expect(queryEntities.mock.calls.at(-1)?.[0].filter).not.toHaveProperty(
@@ -518,13 +529,13 @@ describe('EntityCatalogContent', () => {
       ),
     );
     expect(
-      await screen.findByRole('button', { name: 'Owner' }),
+      await screen.findByRole('button', { name: /Owner$/ }),
     ).toHaveTextContent('user:default/missing');
-    expect(screen.getByRole('button', { name: 'Tags' })).toHaveTextContent(
-      'missing, another',
+    expect(screen.getByRole('button', { name: /Tags$/ })).toHaveTextContent(
+      /missing.*another/,
     );
     queryEntities.mockClear();
-    fireEvent.mouseDown(screen.getByRole('button', { name: 'Owner' }));
+    fireEvent.click(screen.getByRole('button', { name: /Owner$/ }));
     fireEvent.click(await screen.findByRole('option', { name: 'All' }));
     await waitFor(() =>
       expect(queryEntities).toHaveBeenCalledWith(
@@ -598,7 +609,7 @@ describe('EntityCatalogContent', () => {
       expect(
         screen.getByText(/Execution Environments definition files \(2\)/),
       ).toBeInTheDocument();
-      fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Next table page' }));
       expect(
         await screen.findByRole('button', { name: 'second-ee' }),
       ).toBeInTheDocument();
@@ -663,7 +674,7 @@ describe('EntityCatalogContent', () => {
       </MemoryRouter>,
     );
     await screen.findByRole('button', { name: 'visible-ee' });
-    fireEvent.mouseDown(screen.getByRole('button', { name: 'Owner' }));
+    fireEvent.click(screen.getByRole('button', { name: /Owner$/ }));
     expect(
       await screen.findByRole('option', { name: 'All' }),
     ).toBeInTheDocument();
@@ -671,38 +682,38 @@ describe('EntityCatalogContent', () => {
     fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' });
     fireEvent.click(screen.getByRole('link', { name: 'Valid bookmark' }));
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Owner' })).toHaveTextContent(
+      expect(screen.getByRole('button', { name: /Owner$/ })).toHaveTextContent(
         'user:default/team',
       ),
     );
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Tags' })).toHaveTextContent(
+      expect(screen.getByRole('button', { name: /Tags$/ })).toHaveTextContent(
         'one',
       ),
     );
-    fireEvent.mouseDown(screen.getByRole('button', { name: 'Tags' }));
+    fireEvent.click(screen.getByRole('button', { name: /Tags$/ }));
     fireEvent.click(await screen.findByRole('option', { name: 'All' }));
     fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' });
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Tags' })).toHaveTextContent(
+      expect(screen.getByRole('button', { name: /Tags$/ })).toHaveTextContent(
         'All',
       ),
     );
-    fireEvent.mouseDown(screen.getByRole('button', { name: 'Tags' }));
+    fireEvent.click(screen.getByRole('button', { name: /Tags$/ }));
     fireEvent.click(await screen.findByRole('option', { name: 'one' }));
     fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' });
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Tags' })).toHaveTextContent(
+      expect(screen.getByRole('button', { name: /Tags$/ })).toHaveTextContent(
         'one',
       ),
     );
     fireEvent.click(screen.getByRole('link', { name: 'Malformed bookmark' }));
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Owner' })).toHaveTextContent(
+      expect(screen.getByRole('button', { name: /Owner$/ })).toHaveTextContent(
         'All',
       ),
     );
-    fireEvent.mouseDown(screen.getByRole('button', { name: 'Tags' }));
+    fireEvent.click(screen.getByRole('button', { name: /Tags$/ }));
     expect(
       await screen.findByRole('option', { name: 'All' }),
     ).toBeInTheDocument();
@@ -711,7 +722,7 @@ describe('EntityCatalogContent', () => {
   it('applies an owner selected through the dropdown', async () => {
     renderCatalog();
     await screen.findByText('Team Name');
-    fireEvent.mouseDown(screen.getByRole('button', { name: 'Owner' }));
+    fireEvent.click(screen.getByRole('button', { name: /Owner$/ }));
     fireEvent.click(
       await screen.findByRole('option', { name: 'user:default/team' }),
     );
@@ -784,7 +795,9 @@ describe('EntityCatalogContent', () => {
         </MemoryRouter>,
       );
       await screen.findByRole('button', { name: 'bookmarked-ee' });
-      fireEvent.mouseDown(screen.getByRole('button', { name: label }));
+      fireEvent.click(
+        screen.getByRole('button', { name: new RegExp(`${label}$`) }),
+      );
       fireEvent.click(await screen.findByRole('option', { name: 'All' }));
       fireEvent.click(await screen.findByRole('option', { name: selected }));
       fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' });
@@ -795,15 +808,15 @@ describe('EntityCatalogContent', () => {
           }),
         ),
       );
-      expect(screen.getByRole('button', { name: label })).toHaveTextContent(
-        selected,
-      );
+      expect(
+        screen.getByRole('button', { name: new RegExp(`${label}$`) }),
+      ).toHaveTextContent(selected);
       queryEntities.mockClear();
       fireEvent.click(screen.getByRole('link', { name: 'Original bookmark' }));
       await waitFor(() =>
-        expect(screen.getByRole('button', { name: label })).toHaveTextContent(
-          initial,
-        ),
+        expect(
+          screen.getByRole('button', { name: new RegExp(`${label}$`) }),
+        ).toHaveTextContent(initial),
       );
       await waitFor(() =>
         expect(queryEntities).toHaveBeenCalledWith(

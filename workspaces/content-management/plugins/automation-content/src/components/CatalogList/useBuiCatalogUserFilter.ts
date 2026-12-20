@@ -8,7 +8,7 @@ import {
   useStarredEntities,
 } from '@backstage/plugin-catalog-react';
 
-export function useBuiCatalogUserFilter() {
+export function useBuiCatalogUserFilter(enabled = true) {
   const catalog = useApi(catalogApiRef);
   const { filters, updateFilters, queryParameters } = useEntityList();
   const { starredEntities } = useStarredEntities();
@@ -24,7 +24,7 @@ export function useBuiCatalogUserFilter() {
   );
   const refs = useMemo(() => Array.from(starredEntities), [starredEntities]);
   const { value: counts } = useAsync(async () => {
-    if (!kind || !type) return undefined;
+    if (!enabled || !kind || !type) return undefined;
     const [all, starred] = await Promise.all([
       catalog.queryEntities({ filter, limit: 0 }),
       refs.length
@@ -35,19 +35,19 @@ export function useBuiCatalogUserFilter() {
       all: all.totalItems,
       starred: starred?.items.filter(Boolean).length ?? 0,
     };
-  }, [kind, type, catalog, filter, refs]);
+  }, [enabled, kind, type, catalog, filter, refs]);
 
   const requested = [queryParameters?.user].flat()[0] ?? 'all';
   const selected = filters.user?.value ?? requested;
 
   useEffect(() => {
-    if (!counts) return;
+    if (!enabled || !counts) return;
     if (selected === 'starred' && counts.starred === 0) {
       updateFilters({ user: EntityUserFilter.all() });
     } else if (!filters.user && selected === 'starred') {
       updateFilters({ user: EntityUserFilter.starred(refs) });
     }
-  }, [counts, filters.user, selected, refs, updateFilters]);
+  }, [enabled, counts, filters.user, selected, refs, updateFilters]);
 
   return {
     isStarred: selected === 'starred',

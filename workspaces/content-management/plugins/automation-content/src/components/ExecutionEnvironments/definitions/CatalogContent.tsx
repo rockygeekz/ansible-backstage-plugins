@@ -5,17 +5,28 @@ import {
   normalizeDefinitionOwnerValues,
 } from './definitionFilters';
 import { EEDefinitionsEmptyState } from './EEDefinitionsEmptyState';
+import { Cell, SearchField, Select, type ColumnConfig } from '@backstage/ui';
+import {
+  BuiCatalogFilterLayout,
+  BuiCatalogUserFilter,
+  buiFilterOptions,
+} from '../../CatalogList/BuiCatalogFilterLayout';
+import { BuiCatalogResults } from '../../CatalogList/BuiCatalogResults';
+import { useBuiCatalogUserFilter } from '../../CatalogList/useBuiCatalogUserFilter';
 import { focusFirstAction, handleActionMenuKeyDown } from './actionMenuFocus';
 import { useRouteRef } from '@backstage/frontend-plugin-api';
 import { eeDefinitionsRouteRef } from '../../../routes';
 import { CONTENT_TYPES } from '@ansible/portal-extension-api';
 import { NativeCatalogItemActions } from '@ansible/portal-extension-host/alpha';
-import { ANNOTATION_EDIT_URL, Entity } from '@backstage/catalog-model';
-import { Progress, Table, TableColumn } from '@backstage/core-components';
+import {
+  ANNOTATION_EDIT_URL,
+  Entity,
+  stringifyEntityRef,
+} from '@backstage/catalog-model';
+import { Progress } from '@backstage/core-components';
 import { useApi } from '@backstage/core-plugin-api';
 import {
   catalogApiRef,
-  CatalogFilterLayout,
   EntityKindFilter,
   EntityListProvider,
   EntityOwnerFilter,
@@ -23,20 +34,14 @@ import {
   EntityUserFilter,
   FavoriteEntity,
   useEntityList,
-  UserListPicker,
   useStarredEntities,
 } from '@backstage/plugin-catalog-react';
 import {
   Box,
   Chip,
-  FormControl,
-  Grid,
   IconButton,
-  Input,
   Menu,
   MenuItem,
-  Paper,
-  Select,
   Tooltip,
   Typography,
 } from '@material-ui/core';
@@ -63,22 +68,11 @@ const useStyles = makeStyles(theme => ({
   flex: {
     display: 'flex',
   },
-  ml_16: {
-    marginLeft: '16px',
-  },
   tagsContainer: {
     display: 'flex',
     flexWrap: 'wrap',
     gap: theme.spacing(1),
     alignItems: 'center',
-  },
-  linkButtonRoot: {
-    '&.MuiButton-root': {
-      color: '#1976d2',
-      textTransform: 'none',
-      fontSize: '1rem',
-      fontWeight: 500,
-    },
   },
   actionButton: {
     cursor: 'pointer',
@@ -134,16 +128,6 @@ const useStyles = makeStyles(theme => ({
     minWidth: 0,
     flex: 1,
   },
-  paper: {
-    padding: theme.spacing(1.5, 1.5),
-    borderRadius: 3,
-  },
-  filter: {
-    padding: theme.spacing(1.5, 1.5),
-    borderRadius: 5,
-    border: `1px solid ${theme.palette.divider}`,
-    backgroundColor: 'red',
-  },
   actionsMenuPaper: {
     padding: theme.spacing(1, 0),
     minWidth: 180,
@@ -184,6 +168,7 @@ export const EEListPage = () => {
     setOffset,
     updateFilters,
   } = useEntityList();
+  const buiUser = useBuiCatalogUserFilter();
   const entities = useMemo(() => rawEntities ?? [], [rawEntities]);
   const { starredEntities = new Set<string>() } = useStarredEntities();
   const prevStarredSizeRef = useRef(starredEntities.size);
@@ -202,8 +187,12 @@ export const EEListPage = () => {
     prevStarredSizeRef.current = starredEntities.size;
   }, [starredEntities, filters.user?.value, updateFilters]);
 
+  const [search, setSearch] = useState('');
+  const [sort, setSort] = useState<{
+    column: string | number;
+    direction: 'ascending' | 'descending';
+  } | null>(null);
   const { key: navigationKey } = useLocation();
-  const page = offset && limit ? Math.floor(offset / limit) : 0;
   const ownerQuery = JSON.stringify(
     normalizeDefinitionOwnerValues(queryParameters.owners),
   );
@@ -330,6 +319,8 @@ export const EEListPage = () => {
   const [menuAnchorPosition, setMenuAnchorPosition] = useState<
     { top: number; left: number } | undefined
   >(undefined);
+  const actionButtons = useRef(new Map<string, HTMLButtonElement>());
+  const lastMenuEntity = useRef<string>();
   const [actionsMenuEntity, setActionsMenuEntity] = useState<Entity | null>(
     null,
   );
@@ -345,12 +336,13 @@ export const EEListPage = () => {
   }, [actionsMenuEntity]);
 
   const handleActionsMenuOpen = (
-    event: React.MouseEvent<HTMLElement>,
+    event: React.SyntheticEvent<HTMLElement>,
     entity: Entity,
   ) => {
     event.preventDefault();
     event.stopPropagation();
     const target = event.currentTarget;
+    lastMenuEntity.current = stringifyEntityRef(entity);
     if (target) {
       const rect = target.getBoundingClientRect();
       setMenuAnchorPosition({ left: rect.left, top: rect.bottom });
@@ -365,23 +357,43 @@ export const EEListPage = () => {
     setActionsMenuEntity(null);
   };
 
-  if (initialLoading) {
-    return (
-      <div>
-        <Progress />
-      </div>
-    );
-  }
-
+  if (initialLoading && !hasEverHadEntitiesRef.current) return <Progress />;
   if (error) return <div>Error: {error.toString()}</div>;
 
-  const columns: TableColumn[] = [
+  // Preserve toolbar search and sorting over the current server page.
+  const fields: Record<string, (entity: Entity) => unknown> = {
+    name: entity => entity.metadata.name,
+    owner: entity => entity.spec?.owner,
+    description: entity => entity.metadata.description,
+    tags: entity => entity.metadata.tags,
+  };
+  const term = search.trim().toUpperCase();
+  const visibleEntities = entities.filter(entity =>
+    Object.values(fields).some(read =>
+      String(read(entity) ?? '')
+        .toUpperCase()
+        .includes(term),
+    ),
+  );
+  const sortField = sort ? fields[String(sort.column)] : undefined;
+  if (sort && sortField) {
+    const direction = sort.direction === 'ascending' ? 1 : -1;
+    visibleEntities.sort(
+      (a, b) =>
+        direction *
+        String(sortField(a) ?? '').localeCompare(String(sortField(b) ?? '')),
+    );
+  }
+  const rows = visibleEntities.map(entity => ({
+    id: stringifyEntityRef(entity),
+    entity,
+  }));
+
+  const renderers = [
     {
       title: 'Name',
       id: 'name',
-      field: 'metadata.name',
-      highlight: true,
-      render: (entity: any) => {
+      render: (entity: Entity) => {
         const entityName = entity.metadata.name;
         const namespace = entity.metadata.namespace ?? 'default';
         const linkPath = `${definitionsRoute?.() ?? ''}/${encodeURIComponent(
@@ -398,9 +410,8 @@ export const EEListPage = () => {
     },
     {
       title: 'Owner',
-      field: 'spec.owner',
       id: 'owner',
-      render: (entity: any) => {
+      render: (entity: Entity) => {
         const ownerRef = entity.spec?.owner as string | undefined;
         const ownerName = ownerRef
           ? ownerNames.get(ownerRef) || ownerRef
@@ -410,9 +421,8 @@ export const EEListPage = () => {
     },
     {
       title: 'Description',
-      field: 'metadata.description',
       id: 'description',
-      render: (entity: any) => {
+      render: (entity: Entity) => {
         const desc = entity?.metadata?.description ?? '';
         const displayText = desc || '—';
         const isLong = desc.length > DESCRIPTION_TRUNCATE_LENGTH;
@@ -442,25 +452,27 @@ export const EEListPage = () => {
     },
     {
       title: 'Tags',
-      field: 'metadata.tags',
       id: 'tags',
-      render: (entity: any) => (
+      render: (entity: Entity) => (
         <div className={classes.tagsContainer}>
           {(entity.metadata.tags ?? []).slice(0, 3).map((t: string) => (
             <Chip key={t} label={t} size="small" />
           ))}
           {(entity.metadata.tags?.length ?? 0) > 3 && (
-            <Chip label={`+${entity.metadata.tags.length - 3}`} size="small" />
+            <Chip
+              label={`+${(entity.metadata.tags?.length ?? 0) - 3}`}
+              size="small"
+            />
           )}
         </div>
       ),
-      cellStyle: { padding: '16px 16px 0px 20px' },
     },
     {
       title: 'Actions',
       id: 'actions',
-      render: (entity: any) => {
+      render: (entity: Entity) => {
         const entityName = entity.metadata?.name;
+        const ref = stringifyEntityRef(entity);
         return (
           <div
             className={classes.flex}
@@ -469,10 +481,19 @@ export const EEListPage = () => {
             <FavoriteEntity entity={entity} style={{ padding: 0 }} />
             <Tooltip title="Actions">
               <IconButton
+                ref={button => {
+                  if (button) actionButtons.current.set(ref, button);
+                  else actionButtons.current.delete(ref);
+                }}
                 size="small"
                 onClick={(e: React.MouseEvent<HTMLElement>) =>
                   handleActionsMenuOpen(e, entity)
                 }
+                onKeyDown={event => {
+                  if (event.key === 'Enter' || event.key === ' ') {
+                    handleActionsMenuOpen(event, entity);
+                  }
+                }}
                 onMouseDown={(e: React.MouseEvent) => {
                   e.preventDefault();
                   e.stopPropagation();
@@ -512,198 +533,195 @@ export const EEListPage = () => {
     ownerFilter.length > 0 ||
     tagFilter.length > 0;
 
+  const columns: ColumnConfig<(typeof rows)[number]>[] = renderers.map(
+    column => ({
+      id: column.id,
+      label: column.title,
+      isRowHeader: column.id === 'name',
+      isSortable: column.id in fields,
+      cell: ({ entity }) => <Cell>{column.render(entity)}</Cell>,
+    }),
+  );
+  const pageSize = limit ?? PAGE_SIZE;
+  const pageOffset = offset ?? 0;
+  const actionsMenu = (
+    <Menu
+      id="ee-actions-menu"
+      anchorEl={actionsMenuAnchor}
+      anchorReference="anchorPosition"
+      anchorPosition={
+        menuAnchorPosition
+          ? {
+              top: menuAnchorPosition.top,
+              left: menuAnchorPosition.left,
+            }
+          : undefined
+      }
+      keepMounted
+      disableAutoFocusItem
+      disableRestoreFocus
+      TransitionProps={{
+        onEntered: focusFirstAction,
+        onExited: () => {
+          const ref = lastMenuEntity.current;
+          if (ref)
+            requestAnimationFrame(() =>
+              actionButtons.current.get(ref)?.focus(),
+            );
+        },
+      }}
+      MenuListProps={{ onKeyDownCapture: handleActionMenuKeyDown }}
+      open={Boolean(actionsMenuAnchor)}
+      onClose={handleActionsMenuClose}
+      anchorOrigin={{ vertical: 'top', horizontal: 'left' }}
+      transformOrigin={{ vertical: 'top', horizontal: 'left' }}
+      onClick={(e: React.MouseEvent) => e.stopPropagation()}
+      PaperProps={{ className: classes.actionsMenuPaper }}
+    >
+      {actionsMenuEntity && [
+        <NativeCatalogItemActions
+          key="contributions"
+          entity={actionsMenuEntity}
+          contentType={CONTENT_TYPES.EXECUTION_ENVIRONMENT_DEFINITION}
+        />,
+        actionsMenuEntity.metadata.annotations?.[
+          'ansible.io/download-experience'
+        ]
+          ?.toString()
+          .toLowerCase()
+          .trim() === 'true' && (
+          <MenuItem
+            key="download"
+            onClick={() => {
+              const entityRef = `${actionsMenuEntity.kind}:${
+                actionsMenuEntity.metadata.namespace || 'default'
+              }/${actionsMenuEntity.metadata.name}`;
+              handleActionsMenuClose();
+              catalogApi
+                .getEntityByRef(entityRef)
+                .then((entity: Entity | undefined) => {
+                  if (!entity) {
+                    notifyDownloadFailed();
+                    return;
+                  }
+                  if (!downloadEntityAsTarArchive(entity)) {
+                    notifyDownloadFailed();
+                  }
+                })
+                .catch(() => notifyDownloadFailed());
+            }}
+          >
+            Download
+          </MenuItem>
+        ),
+        actionsMenuSourceUrl && (
+          <MenuItem
+            key="source"
+            onClick={() => {
+              window.open(
+                actionsMenuSourceUrl,
+                '_blank',
+                'noopener,noreferrer',
+              );
+              handleActionsMenuClose();
+            }}
+          >
+            <Box display="flex" alignItems="center" style={{ gap: 8 }}>
+              <span>View in source</span>
+              <OpenInNew fontSize="small" />
+            </Box>
+          </MenuItem>
+        ),
+      ]}
+    </Menu>
+  );
+
+  if (!hasEntities) {
+    return <EEDefinitionsEmptyState />;
+  }
+
   return (
-    <div style={{ flexDirection: 'column', width: '100%' }}>
-      <ExecutionEnvironmentTypeFilter />
-      {hasEntities ? (
-        <Typography variant="body1" className={classes.description}>
-          Browse saved Execution Environment definitions from the catalog.
-        </Typography>
-      ) : null}
-      {hasEntities ? (
-        <CatalogFilterLayout>
-          <CatalogFilterLayout.Filters>
-            <UserListPicker availableFilters={['starred', 'all']} />
-            <Typography>Owner</Typography>
-
-            <Paper className={classes.paper}>
-              <FormControl fullWidth>
-                <Select
-                  multiple
-                  value={ownerFilter}
-                  renderValue={() => ownerFilter.join(', ') || 'All'}
-                  inputProps={{ 'aria-label': 'Owner' }}
-                  onChange={e =>
-                    setOwnerFilter(
-                      (e.target.value as string[]).includes('All')
-                        ? []
-                        : normalizeDefinitionOwnerValues(e.target.value),
-                    )
-                  }
-                  displayEmpty
-                  input={<Input disableUnderline />}
-                >
-                  <MenuItem value="All">All</MenuItem>
-                  {[...new Set([...allOwners, ...ownerFilter])].map(o => (
-                    <MenuItem key={o} value={o}>
-                      {o}
-                    </MenuItem>
-                  ))}
-                </Select>
-              </FormControl>
-            </Paper>
-
-            <Typography style={{ marginTop: 10 }}>Tags</Typography>
-            <Paper className={classes.paper}>
-              <FormControl fullWidth variant="outlined">
-                <Select
-                  multiple
-                  displayEmpty
-                  value={tagFilter}
-                  renderValue={() => tagFilter.join(', ') || 'All'}
-                  inputProps={{ 'aria-label': 'Tags' }}
-                  onChange={e =>
-                    setTagFilter(
-                      (e.target.value as string[]).includes('All')
-                        ? []
-                        : (e.target.value as string[]),
-                    )
-                  }
-                  input={<Input disableUnderline />}
-                  MenuProps={{
-                    getContentAnchorEl: null,
-                    anchorOrigin: { vertical: 'bottom', horizontal: 'left' },
-                  }}
-                >
-                  {[...new Set([...allTags, ...tagFilter])].map(t => (
-                    <MenuItem key={t} value={t}>
-                      {t}
-                    </MenuItem>
-                  ))}
-                </Select>
-              </FormControl>
-            </Paper>
-          </CatalogFilterLayout.Filters>
-          <CatalogFilterLayout.Content>
-            <Table
-              title={`Execution Environments definition files (${totalCount})`}
-              options={{
-                search: true,
-                paging: true,
-                pageSize: limit,
-                pageSizeOptions: [10, 20, 50, 100],
-                emptyRowsWhenPaging: false,
-                rowStyle: { cursor: 'default' },
-              }}
-              columns={columns}
-              data={entities}
-              page={page}
-              onPageChange={p => setOffset?.(p * limit)}
-              onRowsPerPageChange={newLimit => {
-                setOffset?.(0);
-                setLimit?.(newLimit);
-              }}
-              totalCount={totalCount}
-            />
-            <Menu
-              id="ee-actions-menu"
-              anchorEl={actionsMenuAnchor}
-              anchorReference="anchorPosition"
-              anchorPosition={
-                menuAnchorPosition
-                  ? {
-                      top: menuAnchorPosition.top,
-                      left: menuAnchorPosition.left,
-                    }
-                  : undefined
+    <>
+      <Typography variant="body1" className={classes.description}>
+        Browse saved Execution Environment definitions from the catalog.
+      </Typography>
+      <BuiCatalogFilterLayout
+        label="EE definition filters"
+        filters={
+          <>
+            <BuiCatalogUserFilter {...buiUser} />
+            <Select
+              label="Owner"
+              placeholder="All"
+              selectionMode="multiple"
+              options={buiFilterOptions(['All', ...allOwners, ...ownerFilter])}
+              value={ownerFilter}
+              onChange={keys =>
+                setOwnerFilter(
+                  keys.includes('All')
+                    ? []
+                    : normalizeDefinitionOwnerValues(keys),
+                )
               }
-              keepMounted
-              disableAutoFocusItem
-              TransitionProps={{ onEntered: focusFirstAction }}
-              MenuListProps={{ onKeyDownCapture: handleActionMenuKeyDown }}
-              open={Boolean(actionsMenuAnchor)}
-              onClose={handleActionsMenuClose}
-              anchorOrigin={{ vertical: 'top', horizontal: 'left' }}
-              transformOrigin={{ vertical: 'top', horizontal: 'left' }}
-              onClick={(e: React.MouseEvent) => e.stopPropagation()}
-              PaperProps={{ className: classes.actionsMenuPaper }}
-            >
-              {actionsMenuEntity && [
-                <NativeCatalogItemActions
-                  key="contributions"
-                  entity={actionsMenuEntity}
-                  contentType={CONTENT_TYPES.EXECUTION_ENVIRONMENT_DEFINITION}
-                />,
-
-                actionsMenuEntity.metadata.annotations?.[
-                  'ansible.io/download-experience'
-                ]
-                  ?.toString()
-                  .toLowerCase()
-                  .trim() === 'true' && (
-                  <MenuItem
-                    key="download"
-                    onClick={() => {
-                      const entityRef = `${actionsMenuEntity.kind}:${
-                        actionsMenuEntity.metadata.namespace || 'default'
-                      }/${actionsMenuEntity.metadata.name}`;
-                      handleActionsMenuClose();
-                      catalogApi
-                        .getEntityByRef(entityRef)
-                        .then((entity: Entity | undefined) => {
-                          if (!entity) {
-                            notifyDownloadFailed();
-                            return;
-                          }
-                          if (!downloadEntityAsTarArchive(entity)) {
-                            notifyDownloadFailed();
-                          }
-                        })
-                        .catch(() => notifyDownloadFailed());
-                    }}
-                  >
-                    Download
-                  </MenuItem>
-                ),
-                actionsMenuSourceUrl && (
-                  <MenuItem
-                    key="source"
-                    onClick={() => {
-                      window.open(
-                        actionsMenuSourceUrl,
-                        '_blank',
-                        'noopener,noreferrer',
-                      );
-                      handleActionsMenuClose();
-                    }}
-                  >
-                    <Box display="flex" alignItems="center" style={{ gap: 8 }}>
-                      <span>View in source</span>
-                      <OpenInNew fontSize="small" />
-                    </Box>
-                  </MenuItem>
-                ),
-              ]}
-            </Menu>
-          </CatalogFilterLayout.Content>
-        </CatalogFilterLayout>
-      ) : (
-        <EEDefinitionsEmptyState />
-      )}
-    </div>
+            />
+            <Select
+              label="Tags"
+              placeholder="All"
+              selectionMode="multiple"
+              options={buiFilterOptions([...allTags, ...tagFilter])}
+              value={tagFilter}
+              onChange={keys =>
+                setTagFilter(
+                  keys.includes('All')
+                    ? []
+                    : normalizeDefinitionFilterValues(keys),
+                )
+              }
+            />
+          </>
+        }
+      >
+        <SearchField
+          aria-label="Search EE definitions"
+          placeholder="Search"
+          value={search}
+          onChange={setSearch}
+        />
+        <BuiCatalogResults
+          columnConfig={columns}
+          data={rows}
+          isStale={initialLoading}
+          summary={`Execution Environments definition files (${totalCount})`}
+          emptyMessage="No records to display"
+          sort={{ descriptor: sort, onSortChange: setSort }}
+          pagination={{
+            type: 'page',
+            pageSize,
+            offset: pageOffset,
+            totalCount,
+            pageSizeOptions: [...new Set([10, 20, 50, 100, pageSize])].sort(
+              (a, b) => a - b,
+            ),
+            hasNextPage: !initialLoading && pageOffset + pageSize < totalCount,
+            hasPreviousPage: !initialLoading && pageOffset > 0,
+            onNextPage: () => setOffset?.(pageOffset + pageSize),
+            onPreviousPage: () =>
+              setOffset?.(Math.max(0, pageOffset - pageSize)),
+            onPageSizeChange: size => {
+              setOffset?.(0);
+              setLimit?.(size);
+            },
+          }}
+        />
+      </BuiCatalogFilterLayout>
+      {actionsMenu}
+    </>
   );
 };
 
-export const EntityCatalogContent = () => {
-  const classes = useStyles();
-
-  return (
-    <Grid container spacing={2} justifyContent="space-between">
-      <Grid item xs={12} className={classes.flex}>
-        <EntityListProvider pagination={{ mode: 'offset', limit: PAGE_SIZE }}>
-          <EEListPage />
-        </EntityListProvider>
-      </Grid>
-    </Grid>
-  );
-};
+export const EntityCatalogContent = () => (
+  <EntityListProvider pagination={{ mode: 'offset', limit: PAGE_SIZE }}>
+    <ExecutionEnvironmentTypeFilter />
+    <EEListPage />
+  </EntityListProvider>
+);

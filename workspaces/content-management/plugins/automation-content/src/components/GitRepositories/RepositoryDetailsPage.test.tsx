@@ -90,8 +90,8 @@ jest.mock('./RepositoriesCIActivityTab', () => ({
   ),
 }));
 
-jest.mock('../CollectionsCatalog/CollectionsListPage', () => ({
-  CollectionsListPage: ({
+jest.mock('../CollectionsCatalog/CollectionsContent', () => ({
+  CollectionsContent: ({
     filterByRepositoryEntity,
   }: {
     filterByRepositoryEntity?: Entity;
