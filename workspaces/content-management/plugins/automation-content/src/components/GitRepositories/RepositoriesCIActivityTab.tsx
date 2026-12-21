@@ -1,9 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Box, Link, Paper, Typography } from '@material-ui/core';
+import {
+  Cell,
+  Combobox,
+  Flex,
+  Link,
+  SearchField,
+  Text,
+  type ColumnConfig,
+} from '@backstage/ui';
 import { useTheme } from '@material-ui/core/styles';
-import Autocomplete from '@material-ui/lab/Autocomplete';
-import TextField from '@material-ui/core/TextField';
-import CircularProgress from '@material-ui/core/CircularProgress';
 import CheckCircleOutline from '@material-ui/icons/CheckCircleOutline';
 import CancelOutlined from '@material-ui/icons/CancelOutlined';
 import NotInterestedOutlined from '@material-ui/icons/NotInterestedOutlined';
@@ -16,25 +21,32 @@ import {
   discoveryApiRef,
   fetchApiRef,
 } from '@backstage/core-plugin-api';
-import {
-  catalogApiRef,
-  CatalogFilterLayout,
-} from '@backstage/plugin-catalog-react';
+import { catalogApiRef } from '@backstage/plugin-catalog-react';
 import { Entity } from '@backstage/catalog-model';
-import { Progress, Table, TableColumn } from '@backstage/core-components';
+import { Progress } from '@backstage/core-components';
+import { Box, Typography } from '@material-ui/core';
 import {
-  useCollectionsStyles,
-  useTableWrapperStyles,
-} from '../CollectionsCatalog/styles';
+  BuiCatalogFilterLayout,
+  buiFilterOptions,
+} from '../CatalogList/BuiCatalogFilterLayout';
+import { BuiCatalogResults } from '../CatalogList/BuiCatalogResults';
+import { useCollectionsStyles } from '../CollectionsCatalog/styles';
 import { formatTimeAgo } from '../CollectionsCatalog/utils';
 import { CIActivityRow, STATUS_LABELS } from './ciActivityUtils';
 import { ciActivityCache, CIActivityCacheState } from './ciActivityCache';
 
 export type { CIActivityRow };
 
+const PAGE_SIZE = 10;
+
 export interface RepositoriesCIActivityTabProps {
   filterByEntity?: Entity | null;
   cachedEntities?: Entity[];
+}
+
+function statusLabel(status: string): string {
+  if (status === 'All') return 'All';
+  return status.replaceAll('_', ' ');
 }
 
 export const RepositoriesCIActivityTab = ({
@@ -43,7 +55,6 @@ export const RepositoriesCIActivityTab = ({
 }: RepositoriesCIActivityTabProps = {}) => {
   const theme = useTheme();
   const classes = useCollectionsStyles();
-  const tableWrapperClasses = useTableWrapperStyles();
   const catalogApi = useApi(catalogApiRef);
   const discoveryApi = useApi(discoveryApiRef);
   const fetchApi = useApi(fetchApiRef);
@@ -53,6 +64,8 @@ export const RepositoriesCIActivityTab = ({
   );
   const [statusFilter, setStatusFilter] = useState<string>('All');
   const [triggerFilter, setTriggerFilter] = useState<string>('All');
+  const [search, setSearch] = useState('');
+  const [pageOffset, setPageOffset] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -111,15 +124,149 @@ export const RepositoriesCIActivityTab = ({
     return ['All', ...triggers];
   }, [rows]);
 
-  const filteredRows = useMemo(
-    () =>
-      rows.filter(
-        row =>
-          (statusFilter === 'All' || row.status === statusFilter) &&
-          (triggerFilter === 'All' || row.trigger === triggerFilter),
+  const filteredRows = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return rows.filter(row => {
+      if (statusFilter !== 'All' && row.status !== statusFilter) return false;
+      if (triggerFilter !== 'All' && row.trigger !== triggerFilter)
+        return false;
+      if (!q) return true;
+      return [
+        row.project,
+        row.eventDisplay,
+        row.trigger,
+        STATUS_LABELS[row.status],
+      ]
+        .join(' ')
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [rows, statusFilter, triggerFilter, search]);
+
+  useEffect(() => {
+    setPageOffset(0);
+  }, [statusFilter, triggerFilter, search]);
+
+  const totalCount = filteredRows.length;
+  const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
+  const safeOffset = Math.min(pageOffset, (totalPages - 1) * PAGE_SIZE);
+  const pageRows = filteredRows.slice(safeOffset, safeOffset + PAGE_SIZE);
+
+  const getStatusIcon = (status: CIActivityRow['status']) => {
+    const iconProps = { style: { fontSize: 20 }, 'aria-hidden': true as const };
+    const grey = theme.palette.grey[600];
+    switch (status) {
+      case 'success':
+        return (
+          <CheckCircleOutline
+            {...iconProps}
+            style={{ ...iconProps.style, color: theme.palette.success.main }}
+          />
+        );
+      case 'failure':
+        return (
+          <CancelOutlined
+            {...iconProps}
+            style={{ ...iconProps.style, color: theme.palette.error.main }}
+          />
+        );
+      case 'cancelled':
+        return (
+          <NotInterestedOutlined
+            {...iconProps}
+            style={{ ...iconProps.style, color: grey }}
+          />
+        );
+      case 'in_progress':
+        return (
+          <SyncOutlined
+            {...iconProps}
+            style={{ ...iconProps.style, color: theme.palette.info.main }}
+          />
+        );
+      case 'queued':
+        return (
+          <ScheduleOutlined
+            {...iconProps}
+            style={{ ...iconProps.style, color: theme.palette.warning.main }}
+          />
+        );
+      case 'skipped':
+        return (
+          <BlockOutlined
+            {...iconProps}
+            style={{ ...iconProps.style, color: grey }}
+          />
+        );
+      default:
+        return (
+          <HelpOutline
+            {...iconProps}
+            style={{ ...iconProps.style, color: grey }}
+          />
+        );
+    }
+  };
+
+  const columns: ColumnConfig<CIActivityRow>[] = [
+    {
+      id: 'status',
+      label: 'Status',
+      cell: row => (
+        <Cell>
+          <Flex align="center" gap="2">
+            {getStatusIcon(row.status)}
+            <Text>{STATUS_LABELS[row.status]}</Text>
+          </Flex>
+        </Cell>
       ),
-    [rows, statusFilter, triggerFilter],
-  );
+    },
+    {
+      id: 'project',
+      label: 'Project',
+      isRowHeader: true,
+      cell: row => (
+        <Cell>
+          {row.projectUrl ? (
+            <Link
+              href={row.projectUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {row.project}
+            </Link>
+          ) : (
+            row.project
+          )}
+        </Cell>
+      ),
+    },
+    {
+      id: 'event',
+      label: 'Event',
+      cell: row => (
+        <Cell>
+          {row.runUrl ? (
+            <Link href={row.runUrl} target="_blank" rel="noopener noreferrer">
+              {row.eventDisplay}
+            </Link>
+          ) : (
+            row.eventDisplay
+          )}
+        </Cell>
+      ),
+    },
+    {
+      id: 'trigger',
+      label: 'Trigger',
+      cell: row => <Cell>{row.trigger}</Cell>,
+    },
+    {
+      id: 'time',
+      label: 'Time',
+      cell: row => <Cell>{row.time ? formatTimeAgo(row.time) : '—'}</Cell>,
+    },
+  ];
 
   if (loading) {
     return <Progress />;
@@ -173,230 +320,60 @@ export const RepositoriesCIActivityTab = ({
     );
   }
 
-  const getStatusIcon = (status: CIActivityRow['status']) => {
-    const iconProps = { style: { fontSize: 20 }, 'aria-hidden': true as const };
-    const grey = theme.palette.grey[600];
-    switch (status) {
-      case 'success':
-        return (
-          <CheckCircleOutline
-            {...iconProps}
-            style={{ ...iconProps.style, color: theme.palette.success.main }}
-          />
-        );
-      case 'failure':
-        return (
-          <CancelOutlined
-            {...iconProps}
-            style={{ ...iconProps.style, color: theme.palette.error.main }}
-          />
-        );
-      case 'cancelled':
-        return (
-          <NotInterestedOutlined
-            {...iconProps}
-            style={{ ...iconProps.style, color: grey }}
-          />
-        );
-      case 'in_progress':
-        return (
-          <SyncOutlined
-            {...iconProps}
-            className={tableWrapperClasses.statusIconSpinning}
-            style={{ ...iconProps.style, color: theme.palette.info.main }}
-          />
-        );
-      case 'queued':
-        return (
-          <ScheduleOutlined
-            {...iconProps}
-            style={{ ...iconProps.style, color: theme.palette.warning.main }}
-          />
-        );
-      case 'skipped':
-        return (
-          <BlockOutlined
-            {...iconProps}
-            style={{ ...iconProps.style, color: grey }}
-          />
-        );
-      default:
-        return (
-          <HelpOutline
-            {...iconProps}
-            style={{ ...iconProps.style, color: grey }}
-          />
-        );
-    }
-  };
-
-  const columns: TableColumn<CIActivityRow>[] = [
-    {
-      title: 'Status',
-      field: 'status',
-      width: '16%',
-      render: (row: CIActivityRow) => (
-        <Box className={tableWrapperClasses.statusCell}>
-          {getStatusIcon(row.status)}
-          <Typography variant="body2" color="textPrimary">
-            {STATUS_LABELS[row.status]}
-          </Typography>
-        </Box>
-      ),
-    },
-    {
-      title: 'Project',
-      field: 'project',
-      width: '26%',
-      highlight: true,
-      render: (row: CIActivityRow) =>
-        row.projectUrl ? (
-          <Link
-            href={row.projectUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            color="primary"
-          >
-            {row.project}
-          </Link>
-        ) : (
-          row.project
-        ),
-    },
-    {
-      title: 'Event',
-      field: 'eventDisplay',
-      width: '22%',
-      render: (row: CIActivityRow) =>
-        row.runUrl ? (
-          <Link
-            href={row.runUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            color="primary"
-          >
-            {row.eventDisplay}
-          </Link>
-        ) : (
-          row.eventDisplay
-        ),
-    },
-    {
-      title: 'Trigger',
-      field: 'trigger',
-      width: '18%',
-    },
-    {
-      title: 'Time',
-      field: 'time',
-      width: '18%',
-      render: (row: CIActivityRow) => (
-        <Typography variant="body2">
-          {row.time ? formatTimeAgo(row.time) : '—'}
-        </Typography>
-      ),
-    },
-  ];
-
   return (
-    <div style={{ flexDirection: 'column', width: '100%' }}>
-      <CatalogFilterLayout>
-        <CatalogFilterLayout.Filters>
-          <Box className={tableWrapperClasses.filterGroup}>
-            <Typography
-              style={{ marginBottom: 8, fontWeight: 600, fontSize: '0.875rem' }}
-            >
-              Status
-            </Typography>
-            <Paper className={tableWrapperClasses.paper}>
-              <Autocomplete
-                options={statusOptions}
-                value={statusFilter}
-                onChange={(_event, newValue) =>
-                  setStatusFilter(newValue ?? 'All')
-                }
-                getOptionLabel={opt =>
-                  opt === 'All' ? 'All' : opt.replaceAll('_', ' ')
-                }
-                renderInput={params => (
-                  <TextField
-                    {...params}
-                    placeholder="All"
-                    variant="standard"
-                    size="small"
-                    InputProps={{
-                      ...params.InputProps,
-                      disableUnderline: true,
-                      style: { fontSize: '0.875rem' },
-                    }}
-                  />
-                )}
-                disableClearable={statusFilter === 'All'}
-                size="small"
-                fullWidth
-              />
-            </Paper>
-          </Box>
-          <Box className={tableWrapperClasses.filterGroup}>
-            <Typography
-              style={{ marginBottom: 8, fontWeight: 600, fontSize: '0.875rem' }}
-            >
-              Trigger
-            </Typography>
-            <Paper className={tableWrapperClasses.paper}>
-              <Autocomplete
-                options={triggerOptions}
-                value={triggerFilter}
-                onChange={(_event, newValue) =>
-                  setTriggerFilter(newValue ?? 'All')
-                }
-                getOptionLabel={opt => (opt === 'All' ? 'All' : opt)}
-                renderInput={params => (
-                  <TextField
-                    {...params}
-                    placeholder="All"
-                    variant="standard"
-                    size="small"
-                    InputProps={{
-                      ...params.InputProps,
-                      disableUnderline: true,
-                      style: { fontSize: '0.875rem' },
-                    }}
-                  />
-                )}
-                disableClearable={triggerFilter === 'All'}
-                size="small"
-                fullWidth
-              />
-            </Paper>
-          </Box>
-        </CatalogFilterLayout.Filters>
-        <CatalogFilterLayout.Content>
-          <Box className={tableWrapperClasses.tableWrapper}>
-            <Table
-              title={
-                <>
-                  {`CI Activity (${filteredRows.length})`}
-                  {fetchingMore && (
-                    <CircularProgress
-                      size={16}
-                      style={{ marginLeft: 8, verticalAlign: 'middle' }}
-                    />
-                  )}
-                </>
+    <BuiCatalogFilterLayout
+      label="CI activity filters"
+      filters={
+        <>
+          <Combobox
+            label="Status"
+            options={statusOptions.map(value => ({
+              id: value,
+              label: statusLabel(value),
+            }))}
+            selectedKey={statusFilter}
+            onSelectionChange={key => setStatusFilter(String(key ?? 'All'))}
+          />
+          <Combobox
+            label="Trigger"
+            options={buiFilterOptions(triggerOptions)}
+            selectedKey={triggerFilter}
+            onSelectionChange={key => setTriggerFilter(String(key ?? 'All'))}
+          />
+        </>
+      }
+    >
+      <SearchField
+        aria-label="Search CI activity"
+        placeholder="Search"
+        value={search}
+        onChange={setSearch}
+      />
+      <BuiCatalogResults
+        columnConfig={columns}
+        data={pageRows}
+        isStale={fetchingMore}
+        summary={
+          <span data-testid="table-title">{`CI Activity (${totalCount})`}</span>
+        }
+        emptyMessage="No CI activity matches your search or filters."
+        pagination={
+          totalPages > 1
+            ? {
+                type: 'page',
+                pageSize: PAGE_SIZE,
+                offset: safeOffset,
+                totalCount,
+                hasNextPage: safeOffset + PAGE_SIZE < totalCount,
+                hasPreviousPage: safeOffset > 0,
+                onNextPage: () => setPageOffset(o => o + PAGE_SIZE),
+                onPreviousPage: () =>
+                  setPageOffset(o => Math.max(0, o - PAGE_SIZE)),
+                showPageSizeOptions: false,
               }
-              options={{
-                search: true,
-                paging: true,
-                pageSize: 10,
-                pageSizeOptions: [10, 20, 50],
-              }}
-              columns={columns}
-              data={filteredRows}
-            />
-          </Box>
-        </CatalogFilterLayout.Content>
-      </CatalogFilterLayout>
-    </div>
+            : { type: 'none' }
+        }
+      />
+    </BuiCatalogFilterLayout>
   );
 };

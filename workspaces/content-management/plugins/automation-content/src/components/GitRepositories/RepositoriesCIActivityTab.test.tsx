@@ -15,92 +15,74 @@ import { permissionApiRef } from '@backstage/plugin-permission-react';
 import { Entity } from '@backstage/catalog-model';
 import { MemoryRouter } from 'react-router-dom';
 
-let capturedColumns: Array<{
-  title: string;
-  field: string;
-  render?: (row: any) => any;
-}> = [];
+type CapturedColumn = {
+  id: string;
+  label: string;
+  cell: (row: any) => any;
+};
+
+let capturedColumns: CapturedColumn[] = [];
 
 jest.mock('@backstage/core-components', () => {
   const actual = jest.requireActual('@backstage/core-components');
   return {
     ...actual,
     Progress: () => <div data-testid="progress">Loading...</div>,
-    Table: ({
-      title,
-      data,
-      columns,
-    }: {
-      title: React.ReactNode;
-      data: unknown[];
-      columns: Array<{
-        title: string;
-        field: string;
-        render?: (row: any) => any;
-      }>;
-    }) => {
-      capturedColumns = columns;
-      return (
-        <div data-testid="table">
-          <div data-testid="table-title">{title}</div>
-          <table>
-            <thead>
-              <tr>
-                {columns.map(col => (
-                  <th key={col.field}>{col.title}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {(
-                data as Array<{
-                  id: string;
-                  status: string;
-                  project: string;
-                  eventDisplay: string;
-                  trigger: string;
-                }>
-              ).map(row => (
-                <tr key={row.id} data-testid={`table-row-${row.id}`}>
-                  <td>{row.status}</td>
-                  <td>{row.project}</td>
-                  <td>{row.eventDisplay}</td>
-                  <td>{row.trigger}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      );
-    },
   };
 });
 
-jest.mock('@backstage/plugin-catalog-react', () => {
-  const actual = jest.requireActual('@backstage/plugin-catalog-react');
-  const CatalogFilterLayout = ({
-    children,
+jest.mock('@backstage/ui', () => ({
+  ...jest.requireActual('@backstage/ui'),
+  useBreakpoint: () => ({ up: () => true }),
+  Cell: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  Flex: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  Text: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  Link: ({ children, href }: { children: React.ReactNode; href?: string }) => (
+    <a href={href}>{children}</a>
+  ),
+  Combobox: ({ label }: { label: string }) => (
+    <div data-testid={`combobox-${label.toLowerCase()}`}>{label}</div>
+  ),
+  SearchField: () => <input data-testid="search-field" aria-label="Search" />,
+  Table: ({
+    data,
+    columnConfig: columns,
   }: {
-    children?: React.ReactNode;
-  }) => <div data-testid="catalog-filter-layout">{children}</div>;
-  CatalogFilterLayout.Filters = ({
-    children,
-  }: {
-    children?: React.ReactNode;
-  }) => <div data-testid="catalog-filters">{children}</div>;
-  CatalogFilterLayout.Content = ({
-    children,
-  }: {
-    children?: React.ReactNode;
-  }) => <div data-testid="catalog-content">{children}</div>;
-  return {
-    ...actual,
-    CatalogFilterLayout,
-    catalogApiRef: actual.catalogApiRef,
-    starredEntitiesApiRef: actual.starredEntitiesApiRef,
-    MockStarredEntitiesApi: actual.MockStarredEntitiesApi,
-  };
-});
+    data: Array<{
+      id: string;
+      status: string;
+      project: string;
+      eventDisplay: string;
+      trigger: string;
+    }>;
+    columnConfig: CapturedColumn[];
+  }) => {
+    capturedColumns = columns;
+    return (
+      <div data-testid="table">
+        <table>
+          <thead>
+            <tr>
+              {columns.map(col => (
+                <th key={col.id}>{col.label}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {data.map(row => (
+              <tr key={row.id} data-testid={`table-row-${row.id}`}>
+                <td>{row.status}</td>
+                <td>{row.project}</td>
+                <td>{row.eventDisplay}</td>
+                <td>{row.trigger}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
+  },
+}));
 
 import { RepositoriesCIActivityTab } from './RepositoriesCIActivityTab';
 import { ciActivityCache } from './ciActivityCache';
@@ -1152,10 +1134,10 @@ describe('RepositoriesCIActivityTab column render functions', () => {
 
   it('project column renders link when projectUrl exists', async () => {
     const cols = await renderAndCapture();
-    const projectCol = cols.find(c => c.field === 'project')!;
+    const projectCol = cols.find(c => c.id === 'project')!;
     const { container } = render(
       <ThemeProvider theme={theme}>
-        {projectCol.render!({
+        {projectCol.cell({
           project: 'my-repo',
           projectUrl: 'https://github.com/org/my-repo',
         })}
@@ -1169,9 +1151,9 @@ describe('RepositoriesCIActivityTab column render functions', () => {
 
   it('project column renders plain text when projectUrl is missing', async () => {
     const cols = await renderAndCapture();
-    const projectCol = cols.find(c => c.field === 'project')!;
+    const projectCol = cols.find(c => c.id === 'project')!;
     const { container } = render(
-      projectCol.render!({ project: 'plain-repo', projectUrl: undefined }),
+      projectCol.cell({ project: 'plain-repo', projectUrl: undefined }),
     );
     expect(container.textContent).toBe('plain-repo');
     expect(container.querySelector('a')).toBeNull();
@@ -1179,10 +1161,10 @@ describe('RepositoriesCIActivityTab column render functions', () => {
 
   it('event column renders link when runUrl exists', async () => {
     const cols = await renderAndCapture();
-    const eventCol = cols.find(c => c.field === 'eventDisplay')!;
+    const eventCol = cols.find(c => c.id === 'event')!;
     const { container } = render(
       <ThemeProvider theme={theme}>
-        {eventCol.render!({
+        {eventCol.cell({
           eventDisplay: 'CI Build #42',
           runUrl: 'https://github.com/org/repo/actions/runs/123',
         })}
@@ -1195,9 +1177,9 @@ describe('RepositoriesCIActivityTab column render functions', () => {
 
   it('event column renders plain text when runUrl is missing', async () => {
     const cols = await renderAndCapture();
-    const eventCol = cols.find(c => c.field === 'eventDisplay')!;
+    const eventCol = cols.find(c => c.id === 'event')!;
     const { container } = render(
-      eventCol.render!({ eventDisplay: 'Pipeline #456', runUrl: undefined }),
+      eventCol.cell({ eventDisplay: 'Pipeline #456', runUrl: undefined }),
     );
     expect(container.textContent).toBe('Pipeline #456');
     expect(container.querySelector('a')).toBeNull();
@@ -1205,9 +1187,9 @@ describe('RepositoriesCIActivityTab column render functions', () => {
 
   it('time column renders formatted time when time exists', async () => {
     const cols = await renderAndCapture();
-    const timeCol = cols.find(c => c.field === 'time')!;
+    const timeCol = cols.find(c => c.id === 'time')!;
     const { container } = render(
-      timeCol.render!({ time: '2024-06-15T11:00:00Z' }),
+      timeCol.cell({ time: '2024-06-15T11:00:00Z' }),
     );
     expect(container.textContent).not.toBe('—');
     expect(container.textContent!.length).toBeGreaterThan(0);
@@ -1215,17 +1197,17 @@ describe('RepositoriesCIActivityTab column render functions', () => {
 
   it('time column renders dash when time is null', async () => {
     const cols = await renderAndCapture();
-    const timeCol = cols.find(c => c.field === 'time')!;
-    const { container } = render(timeCol.render!({ time: null }));
+    const timeCol = cols.find(c => c.id === 'time')!;
+    const { container } = render(timeCol.cell({ time: null }));
     expect(container.textContent).toBe('—');
   });
 
   it('status column renders icon and label for success', async () => {
     const cols = await renderAndCapture();
-    const statusCol = cols.find(c => c.field === 'status')!;
+    const statusCol = cols.find(c => c.id === 'status')!;
     const { container } = render(
       <ThemeProvider theme={theme}>
-        {statusCol.render!({ status: 'success' })}
+        {statusCol.cell({ status: 'success' })}
       </ThemeProvider>,
     );
     expect(container.textContent).toContain('Success');
@@ -1233,10 +1215,10 @@ describe('RepositoriesCIActivityTab column render functions', () => {
 
   it('status column renders icon and label for failure', async () => {
     const cols = await renderAndCapture();
-    const statusCol = cols.find(c => c.field === 'status')!;
+    const statusCol = cols.find(c => c.id === 'status')!;
     const { container } = render(
       <ThemeProvider theme={theme}>
-        {statusCol.render!({ status: 'failure' })}
+        {statusCol.cell({ status: 'failure' })}
       </ThemeProvider>,
     );
     expect(container.textContent).toContain('Failure');
